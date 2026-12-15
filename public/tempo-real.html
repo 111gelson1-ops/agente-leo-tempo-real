@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Léo ao vivo 🎙️</title>
+<style>
+ *{box-sizing:border-box;margin:0;font-family:system-ui,-apple-system,sans-serif}
+ body{background:radial-gradient(circle at 50% 30%,#174a45,#081c1a 70%);color:#f4fbf9;min-height:100dvh;
+  display:flex;flex-direction:column;align-items:center;padding:28px 20px;text-align:center}
+ h1{font-size:26px;margin-top:16px} p{color:#9fd8cf;margin:6px 0 20px}
+ #foto{width:190px;height:190px;border-radius:50%;object-fit:cover;object-position:top;
+  border:4px solid #2dd4bf;box-shadow:0 0 0 0 rgba(45,212,191,.5);transition:box-shadow .2s}
+ #foto.falando{box-shadow:0 0 0 22px rgba(45,212,191,.18),0 0 60px rgba(45,212,191,.55)}
+ #foto.ouvindo{box-shadow:0 0 0 12px rgba(94,234,212,.25)}
+ #status{font-size:17px;min-height:26px;margin:18px 0;color:#5eead4;font-weight:600}
+ button{background:#2dd4bf;color:#06302b;font-weight:800;border:none;border-radius:999px;
+  padding:16px 30px;font-size:18px;cursor:pointer}
+ button.encerrar{background:#f87171;color:#450a0a}
+ #legenda{max-width:560px;width:100%;text-align:left;margin-top:22px;display:flex;flex-direction:column;gap:8px}
+ .fala{background:rgba(18,60,56,.85);border:1px solid #1f5750;border-radius:14px;padding:10px 14px;line-height:1.4}
+ .fala.eu{align-self:flex-end;background:rgba(45,212,191,.18)}
+ #login{max-width:380px;width:100%}
+ input{width:100%;padding:13px 16px;border-radius:999px;border:1px solid #2dd4bf;background:#0e2a28;color:#f4fbf9;font-size:16px;margin-bottom:10px}
+</style>
+</head>
+<body>
+<img id="foto" src="leo.webp" alt="Léo">
+<h1>Léo ao vivo</h1>
+<p>Conversa de verdade, em tempo real.<br>Você pode interromper ele falando por cima, igual gente.</p>
+
+<div id="login">
+ <input id="senha" type="password" placeholder="Senha do painel" autocomplete="current-password">
+ <button onclick="entrar()">Entrar</button>
+ <div id="erro" style="color:#fbbf24;margin-top:10px"></div>
+</div>
+
+<div id="palco" style="display:none">
+ <div id="status">Toca no botão e fala com ele</div>
+ <button id="botao" onclick="alternar()">🎙️ Conversar com o Léo</button>
+ <div id="legenda"></div>
+</div>
+
+<script>
+let ws=null,stream=null,ctxMic=null,ctxSom=null,processador=null,conversando=false;
+let proximoInicio=0,fontes=[];
+const foto=document.getElementById('foto'),statusEl=document.getElementById('status'),botao=document.getElementById('botao');
+
+async function entrar(){
+ const r=await fetch('/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({senha:document.getElementById('senha').value})});
+ if(!r.ok){document.getElementById('erro').textContent=(await r.json()).erro||'Não entrou.';return;}
+ document.getElementById('login').style.display='none';
+ document.getElementById('palco').style.display='block';
+}
+function legenda(de,texto){
+ if(!texto.trim())return;
+ const d=document.createElement('div');d.className='fala '+de;
+ d.textContent=(de==='eu'?'🙋 ':'🎓 ')+texto;
+ const caixa=document.getElementById('legenda');caixa.appendChild(d);
+ while(caixa.children.length>8)caixa.firstChild.remove();
+}
+function pararVoz(){fontes.forEach(f=>{try{f.stop()}catch{}});fontes=[];proximoInicio=0;foto.classList.remove('falando');}
+function tocarPCM(base64){
+ const bin=atob(base64),bytes=new Uint8Array(bin.length);
+ for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+ const amostras=new Int16Array(bytes.buffer);
+ const buffer=ctxSom.createBuffer(1,amostras.length,24000);
+ const canal=buffer.getChannelData(0);
+ for(let i=0;i<amostras.length;i++)canal[i]=amostras[i]/32768;
+ const fonte=ctxSom.createBufferSource();fonte.buffer=buffer;fonte.connect(ctxSom.destination);
+ const inicio=Math.max(ctxSom.currentTime,proximoInicio);
+ fonte.start(inicio);proximoInicio=inicio+buffer.duration;fontes.push(fonte);
+ foto.classList.add('falando');statusEl.textContent='Léo falando… pode interromper';
+ fonte.onended=()=>{fontes=fontes.filter(f=>f!==fonte);
+  if(!fontes.length&&conversando){foto.classList.remove('falando');statusEl.textContent='Ouvindo você…';}};
+}
+function base64DePCM(amostras){
+ const bytes=new Uint8Array(amostras.buffer);let bin='';
+ for(let i=0;i<bytes.length;i+=8192)bin+=String.fromCharCode(...bytes.subarray(i,i+8192));
+ return btoa(bin);
+}
+async function alternar(){conversando?encerrar():comecar();}
+async function comecar(){
+ try{
+  stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+ }catch{statusEl.textContent='Preciso do microfone pra conversar. Libera aí e toca de novo.';return;}
+ ctxSom=new (window.AudioContext||window.webkitAudioContext)();
+ ctxMic=new (window.AudioContext||window.webkitAudioContext)();
+ const fonte=ctxMic.createMediaStreamSource(stream);
+ processador=ctxMic.createScriptProcessor(4096,1,1);
+ fonte.connect(processador);processador.connect(ctxMic.destination);
+ processador.onaudioprocess=(e)=>{
+  if(!ws||ws.readyState!==1)return;
+  const entrada=e.inputBuffer.getChannelData(0);
+  const taxa=ctxMic.sampleRate,razao=taxa/16000;
+  const saida=new Int16Array(Math.floor(entrada.length/razao));
+  for(let i=0;i<saida.length;i++){
+   const v=Math.max(-1,Math.min(1,entrada[Math.floor(i*razao)]));
+   saida[i]=v*32767;
+  }
+  ws.send(JSON.stringify({realtimeInput:{audio:{data:base64DePCM(saida),mimeType:'audio/pcm;rate=16000'}}}));
+ };
+ const proto=location.protocol==='https:'?'wss':'ws';
+ ws=new WebSocket(`${proto}://${location.host}/ws/tempo-real`);
+ statusEl.textContent='Chamando o Léo…';
+ ws.onmessage=(ev)=>{
+  const msg=JSON.parse(ev.data);
+  if(msg.tipo==='erro'){statusEl.textContent=msg.mensagem;encerrar();return;}
+  if(msg.tipo==='pronto'){statusEl.textContent='Ouvindo você…';foto.classList.add('ouvindo');return;}
+  const c=msg.dados?.serverContent;if(!c)return;
+  if(c.interrupted)pararVoz();
+  for(const parte of c.modelTurn?.parts||[])
+   if(parte.inlineData?.data)tocarPCM(parte.inlineData.data);
+  if(c.inputTranscription?.text)legenda('eu',c.inputTranscription.text);
+  if(c.outputTranscription?.text)legenda('leo',c.outputTranscription.text);
+ };
+ ws.onclose=()=>{if(conversando){statusEl.textContent='Conversa encerrada.';encerrar();}};
+ conversando=true;botao.textContent='⏹️ Encerrar conversa';botao.classList.add('encerrar');
+}
+function encerrar(){
+ conversando=false;pararVoz();foto.classList.remove('ouvindo');
+ try{ws?.close()}catch{} ws=null;
+ try{processador?.disconnect()}catch{}
+ stream?.getTracks().forEach(t=>t.stop());stream=null;
+ ctxMic?.close();ctxSom?.close();
+ botao.textContent='🎙️ Conversar com o Léo';botao.classList.remove('encerrar');
+ if(!statusEl.textContent.includes('Falta')&&!statusEl.textContent.includes('caiu'))
+  statusEl.textContent='Toca no botão e fala com ele';
+}
+</script>
+</body>
+</html>

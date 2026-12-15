@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel do Léo 🎓</title>
+<style>
+ *{box-sizing:border-box;margin:0;font-family:system-ui,-apple-system,sans-serif}
+ body{background:#0e2a28;color:#f4fbf9;padding:18px;max-width:640px;margin:auto}
+ h1{font-size:24px;margin-bottom:4px} p{color:#9fd8cf;margin-bottom:14px}
+ .cartao{background:#123c38;border:1px solid #1f5750;border-radius:16px;padding:16px;margin-bottom:14px}
+ button{background:#2dd4bf;color:#06302b;font-weight:700;border:none;border-radius:999px;padding:11px 18px;font-size:15px;cursor:pointer;margin:4px 4px 4px 0}
+ button.sec{background:#174a45;color:#f4fbf9;border:1px solid #2dd4bf}
+ input,select,textarea{width:100%;padding:11px 14px;border-radius:12px;border:1px solid #2dd4bf;background:#0e2a28;color:#f4fbf9;font-size:16px;margin:6px 0}
+ label{font-size:14px;color:#9fd8cf}
+ #qr{max-width:280px;border-radius:12px;background:#fff;padding:8px;display:none;margin:10px auto}
+ .codigo{font-size:30px;font-weight:800;letter-spacing:3px;text-align:center;color:#5eead4}
+ .ok{color:#5eead4;font-weight:700}.aviso{color:#fbbf24}
+ .conversa{border-top:1px solid #1f5750;padding:10px 0;font-size:14px}
+ .conversa small{color:#9fd8cf}
+</style>
+</head>
+<body>
+<h1>Léo 🎓 — painel</h1>
+<p>Bora falar? Eu te ensino conversando.</p>
+
+<div class="cartao" id="login">
+ <label>Senha do painel</label>
+ <input id="senha" type="password" autocomplete="current-password">
+ <button onclick="entrar()">Entrar</button>
+ <div id="erroLogin" class="aviso"></div>
+</div>
+
+<div id="painel" style="display:none">
+ <div class="cartao">
+  <h3>📱 WhatsApp do Léo</h3>
+  <p id="statusZap">…</p>
+  <img id="qr" alt="QR Code para conectar o WhatsApp do Léo">
+  <div class="codigo" id="codigo"></div>
+  <button onclick="conectar()">Conectar pelo QR Code</button>
+  <label>…ou pelo código de pareamento (número do Léo com DDD)</label>
+  <input id="telefone" inputmode="tel" placeholder="86 9XXXX-XXXX">
+  <button class="sec" onclick="parear()">Gerar código</button>
+  <button class="sec" onclick="desconectar()">Desconectar</button>
+  <p><small>Use um número só do Léo. Não use o da barbearia nem o da Karamello.
+  Depois de conectar, ligue o atendimento abaixo e teste mandando um áudio de outro celular.</small></p>
+ </div>
+
+ <div class="cartao">
+  <h3>🎙️ Atendimento</h3>
+  <p id="statusIA"></p>
+  <button id="botaoLigar" onclick="alternarLigado()">…</button>
+  <label>Idioma padrão de quem chega</label>
+  <select id="idiomaPadrao">
+   <option value="ingles">🇺🇸 Inglês</option><option value="espanhol">🇪🇸 Espanhol</option>
+   <option value="frances">🇫🇷 Francês</option><option value="italiano">🇮🇹 Italiano</option>
+   <option value="alemao">🇩🇪 Alemão</option><option value="japones">🇯🇵 Japonês</option>
+  </select>
+  <label>Instruções extras pro Léo (opcional)</label>
+  <textarea id="instrucoes" rows="3" placeholder="Ex.: sempre pergunte do trabalho da pessoa"></textarea>
+  <button class="sec" onclick="salvarConfig()">Salvar</button>
+ </div>
+
+ <div class="cartao">
+  <h3>💬 Conversas</h3>
+  <div id="conversas">Nenhuma ainda.</div>
+ </div>
+</div>
+
+<script>
+let config={};
+async function api(caminho,corpo){
+ const r=await fetch(caminho,corpo?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(corpo)}:undefined);
+ const d=await r.json();if(!r.ok)throw new Error(d.erro||'erro');return d;}
+async function entrar(){
+ try{await api('/api/admin/login',{senha:document.getElementById('senha').value});
+  document.getElementById('login').style.display='none';
+  document.getElementById('painel').style.display='block';atualizar();
+  setInterval(atualizar,4000);
+ }catch(e){document.getElementById('erroLogin').textContent=e.message;}}
+async function atualizar(){
+ try{const d=await api('/api/admin/status');config=d.config;
+  const z=d.whatsapp;
+  document.getElementById('statusZap').innerHTML=
+   z.status==='conectado'?`<span class="ok">Conectado ✓</span> ${z.numero} ${z.nome||''}`
+   :z.status==='aguardando_qr'?'Escaneia o QR Code com o celular do número do Léo (WhatsApp → Aparelhos conectados).'
+   :z.status==='aguardando_pareamento'?'Digita o código abaixo no celular do Léo (WhatsApp → Aparelhos conectados → Conectar com número de telefone).'
+   :'Desconectado.';
+  const qr=document.getElementById('qr');
+  qr.style.display=z.qr?'block':'none';if(z.qr)qr.src=z.qr;
+  document.getElementById('codigo').textContent=z.codigoPareamento||'';
+  document.getElementById('statusIA').innerHTML=d.ia
+   ?'<span class="ok">IA ligada</span> — conversa e voz de verdade.'
+   :'<span class="aviso">Sem chave de IA</span> — modo teste (lições prontas, sem voz). Adicione GEMINI_API_KEY na Railway.';
+  document.getElementById('botaoLigar').textContent=config.ligado?'⏸️ Desligar atendimento':'▶️ Ligar atendimento';
+  document.getElementById('idiomaPadrao').value=config.idiomaPadrao||'ingles';
+  if(document.activeElement.id!=='instrucoes')
+   document.getElementById('instrucoes').value=config.instrucoesExtras||'';
+  document.getElementById('conversas').innerHTML=d.conversas.length?d.conversas.map(c=>`
+   <div class="conversa"><b>${c.nome||c.jid.split('@')[0]}</b>
+   <small>· ${c.idioma} · ${c.frases} frase(s) aprendida(s)${c.pausado?' · pausado (humano respondeu)':''}</small>
+   ${c.ultimas.map(m=>`<div>${m.de==='leo'?'🎓':'🙋'} ${m.texto.replace(/</g,'&lt;')}</div>`).join('')}
+   ${c.pausado?`<button class="sec" onclick="despausar('${c.jid}')">Devolver pro Léo</button>`:''}
+   </div>`).join(''):'Nenhuma ainda.';
+ }catch(e){}}
+async function conectar(){await api('/api/admin/conectar',{});atualizar();}
+async function parear(){try{await api('/api/admin/parear',{telefone:document.getElementById('telefone').value});}catch(e){alert(e.message)}atualizar();}
+async function desconectar(){if(confirm('Desconectar o WhatsApp do Léo?')){await api('/api/admin/desconectar',{});atualizar();}}
+async function alternarLigado(){await api('/api/admin/config',{ligado:!config.ligado});atualizar();}
+async function salvarConfig(){await api('/api/admin/config',{
+ idiomaPadrao:document.getElementById('idiomaPadrao').value,
+ instrucoesExtras:document.getElementById('instrucoes').value});alert('Salvo!');atualizar();}
+async function despausar(jid){await api('/api/admin/despausar',{jid});atualizar();}
+</script>
+</body>
+</html>
