@@ -125,7 +125,7 @@ function encerrar(){
  stream?.getTracks().forEach(t=>t.stop());stream=null;
  ctxMic?.close();ctxSom?.close();
  botao.textContent='🎙️ Conversar com o Léo';botao.classList.remove('encerrar');
- if(!statusEl.textContent.includes('Falta')&&!statusEl.textContent.includes('caiu'))
+ if(!/Falta|caiu|encerrou|não conseguiu|preciso/i.test(statusEl.textContent))
   statusEl.textContent='Toca no botão e fala com ele';
 }
 </script>

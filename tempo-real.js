@@ -4,13 +4,20 @@ const WebSocket = require('ws');
 const { promptDoLeo } = require('./leo');
 
 const CHAVE = process.env.GEMINI_API_KEY || '';
-const MODELO_LIVE = process.env.GEMINI_LIVE_MODEL || 'gemini-live-2.5-flash-native-audio';
+// Modelos Live aceitos no endpoint generativelanguage (AI Studio), em ordem.
+// Se um recusar a sessão, tenta o próximo automaticamente.
+const MODELOS_LIVE = [
+  process.env.GEMINI_LIVE_MODEL,
+  'gemini-2.5-flash-native-audio-latest',
+  'gemini-2.5-flash-native-audio-preview-12-2025',
+  'gemini-live-2.5-flash-native-audio',
+].filter((m, i, a) => m && a.indexOf(m) === i);
 const VOZ = process.env.LEO_VOZ || 'Puck';
 
-function mensagemSetup(idiomaNome, instrucoesExtras) {
+function mensagemSetup(idiomaNome, instrucoesExtras, modelo) {
   return {
     setup: {
-      model: `models/${MODELO_LIVE}`,
+      model: `models/${modelo || MODELOS_LIVE[0]}`,
       generationConfig: {
         responseModalities: ['AUDIO'],
         speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOZ } } },
@@ -29,42 +36,78 @@ function ligarTempoReal(servidorHttp, { autorizado, instrucoesExtras }) {
   servidorHttp.on('upgrade', (req, socket, head) => {
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname !== '/ws/tempo-real') return;
-    if (!autorizado(req)) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); socket.destroy(); return; }
+    if (!autorizado(req)) {
+      console.error('[leo-tempo-real] upgrade recusado: sem login do painel');
+      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); socket.destroy(); return;
+    }
     wss.handleUpgrade(req, socket, head, (cliente) => wss.emit('connection', cliente, req));
   });
 
   wss.on('connection', (cliente) => {
+    console.log('[leo-tempo-real] cliente conectou');
     if (!CHAVE) {
-      cliente.send(JSON.stringify({ tipo: 'erro', mensagem: 'Falta a chave de IA no servidor (GEMINI_API_KEY na Railway) para o Léo conversar em tempo real.' }));
+      cliente.send(JSON.stringify({ tipo: 'erro', mensagem: 'Falta a chave de IA no servidor (GEMINI_API_KEY) para o Léo conversar em tempo real.' }));
       cliente.close();
       return;
     }
-    const gemini = new WebSocket(
-      `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${CHAVE}`);
+    let gemini = null;
     let pronto = false;
+    let tentativa = 0;
     const fila = [];
 
-    gemini.on('open', () => gemini.send(JSON.stringify(mensagemSetup('inglês', instrucoesExtras()))));
-    gemini.on('message', (dados) => {
-      let msg;
-      try { msg = JSON.parse(dados.toString()); } catch { return; }
-      if (msg.setupComplete) {
-        pronto = true;
-        cliente.send(JSON.stringify({ tipo: 'pronto' }));
-        // Léo puxa assunto, como gente que acabou de chegar.
-        gemini.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: '(A Olivia acabou de abrir a conversa. Cumprimente ela pelo nome, rapidinho, e pergunte como foi o dia dela.)' }] }], turnComplete: true } }));
-        for (const item of fila) gemini.send(item);
-        fila.length = 0;
-        return;
-      }
-      if (cliente.readyState === WebSocket.OPEN) cliente.send(JSON.stringify({ tipo: 'gemini', dados: msg }));
-    });
-    gemini.on('error', (e) => {
-      console.error('[leo-tempo-real]', e.message);
+    const avisarErro = (mensagem) => {
       if (cliente.readyState === WebSocket.OPEN)
-        cliente.send(JSON.stringify({ tipo: 'erro', mensagem: 'A conexão de voz caiu. Toca em conversar de novo.' }));
-    });
-    gemini.on('close', () => { if (cliente.readyState === WebSocket.OPEN) cliente.close(); });
+        cliente.send(JSON.stringify({ tipo: 'erro', mensagem }));
+    };
+
+    function conectarGemini() {
+      const modelo = MODELOS_LIVE[tentativa];
+      console.log(`[leo-tempo-real] conectando no Gemini, modelo ${modelo}`);
+      gemini = new WebSocket(
+        `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${CHAVE}`);
+      let setupOk = false;
+
+      gemini.on('open', () => gemini.send(JSON.stringify(mensagemSetup('inglês', instrucoesExtras(), modelo))));
+      gemini.on('message', (dados) => {
+        let msg;
+        try { msg = JSON.parse(dados.toString()); } catch { return; }
+        if (msg.setupComplete) {
+          setupOk = true;
+          pronto = true;
+          console.log(`[leo-tempo-real] sessão pronta (${modelo})`);
+          if (cliente.readyState === WebSocket.OPEN) cliente.send(JSON.stringify({ tipo: 'pronto' }));
+          // Léo puxa assunto, como gente que acabou de chegar.
+          gemini.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: '(A Olivia acabou de abrir a conversa. Cumprimente ela pelo nome, rapidinho, e pergunte como foi o dia dela.)' }] }], turnComplete: true } }));
+          for (const item of fila) gemini.send(item);
+          fila.length = 0;
+          return;
+        }
+        if (cliente.readyState === WebSocket.OPEN) cliente.send(JSON.stringify({ tipo: 'gemini', dados: msg }));
+      });
+      gemini.on('unexpected-response', (req, res) => {
+        console.error(`[leo-tempo-real] Gemini recusou a conexão (${modelo}): HTTP ${res.statusCode}`);
+      });
+      gemini.on('error', (e) => {
+        console.error(`[leo-tempo-real] erro Gemini (${modelo}):`, e.message);
+      });
+      gemini.on('close', (codigo, motivo) => {
+        const textoMotivo = motivo ? motivo.toString() : '';
+        console.error(`[leo-tempo-real] Gemini fechou (${modelo}) código ${codigo} ${textoMotivo}`.trim());
+        if (cliente.readyState !== WebSocket.OPEN) return;
+        if (!setupOk && tentativa < MODELOS_LIVE.length - 1) {
+          tentativa += 1;
+          conectarGemini();
+          return;
+        }
+        if (!setupOk) {
+          avisarErro(`O Léo não conseguiu abrir a conversa de voz (código ${codigo}${textoMotivo ? ': ' + textoMotivo : ''}). Me mostra essa mensagem que eu corrijo.`);
+        } else {
+          avisarErro('A conversa de voz encerrou. Toca em conversar de novo.');
+        }
+        cliente.close();
+      });
+    }
+    conectarGemini();
 
     cliente.on('message', (dados) => {
       // Só repassa áudio/texto da conversa; nada de setup vindo do navegador.
@@ -72,12 +115,15 @@ function ligarTempoReal(servidorHttp, { autorizado, instrucoesExtras }) {
       try { msg = JSON.parse(dados.toString()); } catch { return; }
       if (!msg.realtimeInput && !msg.clientContent) return;
       const texto = JSON.stringify(msg);
-      if (pronto && gemini.readyState === WebSocket.OPEN) gemini.send(texto);
+      if (pronto && gemini && gemini.readyState === WebSocket.OPEN) gemini.send(texto);
       else fila.push(texto);
     });
-    cliente.on('close', () => { try { gemini.close(); } catch {} });
+    cliente.on('close', (codigo) => {
+      console.log(`[leo-tempo-real] cliente saiu (código ${codigo})`);
+      try { gemini && gemini.close(); } catch {}
+    });
   });
   return wss;
 }
 
-module.exports = { ligarTempoReal, mensagemSetup };
+module.exports = { ligarTempoReal, mensagemSetup, MODELOS_LIVE };
