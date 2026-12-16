@@ -21,6 +21,7 @@
 </style>
 </head>
 <body>
+<img src="leo-realista.webp" alt="Léo, avatar realista" style="width:120px;height:120px;border-radius:50%;object-fit:cover;object-position:top;border:3px solid #2dd4bf;display:block;margin-bottom:10px">
 <h1>Léo 🎓 — painel</h1>
 <p>Bora falar? Eu te ensino conversando.</p>
 
@@ -32,6 +33,26 @@
 </div>
 
 <div id="painel" style="display:none">
+ <div class="cartao">
+  <h3>🎙️ Léo em tempo real (tipo Jarvis)</h3>
+  <p>Conversa ao vivo por voz, pode interromper ele falando por cima.</p>
+  <button onclick="location.href='/tempo-real'">Conversar com o Léo</button>
+  <p><small>Comandos que ele já faz por voz:<br>
+  • “Abre o Instagram / WhatsApp / YouTube / TikTok / Spotify / Canva…”<br>
+  • “Manda mensagem no WhatsApp dizendo…” (ele deixa pronta, você toca em enviar)<br>
+  • “Prospecta restaurantes em Campo Maior” (ele acha empresas sem site e deixa a abordagem pronta, uma a uma)</small></p>
+ </div>
+
+ <div class="cartao">
+  <h3>🔴 TikTok do Léo</h3>
+  <p>Conta: <b>@gelson7182</b></p>
+  <p><small>Live do avatar realista conversando com o público. Antes da primeira live:<br>
+  1. Conferir se a conta já libera LIVE (botão + → LIVE)<br>
+  2. Avisar no perfil e na live que o Léo é um personagem de IA (regra do TikTok)<br>
+  3. Gerar o vídeo dele falando quando a cota de vídeo liberar</small></p>
+  <button class="sec" onclick="location.href='https://www.tiktok.com/@gelson7182'">Abrir o TikTok do Léo</button>
+ </div>
+
  <div class="cartao">
   <h3>📱 WhatsApp do Léo</h3>
   <p id="statusZap">…</p>
@@ -91,7 +112,7 @@ async function atualizar(){
   document.getElementById('codigo').textContent=z.codigoPareamento||'';
   document.getElementById('statusIA').innerHTML=d.ia
    ?'<span class="ok">IA ligada</span> — conversa e voz de verdade.'
-   :'<span class="aviso">Sem chave de IA</span> — modo teste (lições prontas, sem voz). Adicione GEMINI_API_KEY na Railway.';
+   :'<span class="aviso">Sem chave de IA</span> — modo teste (lições prontas, sem voz). Adicione GEMINI_API_KEY no Render.';
   document.getElementById('botaoLigar').textContent=config.ligado?'⏸️ Desligar atendimento':'▶️ Ligar atendimento';
   document.getElementById('idiomaPadrao').value=config.idiomaPadrao||'ingles';
   if(document.activeElement.id!=='instrucoes')
