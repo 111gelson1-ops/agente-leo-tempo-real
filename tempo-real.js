@@ -55,6 +55,10 @@ function mensagemSetup(idiomaNome, instrucoesExtras, modelo) {
             usuario: { type: 'STRING', description: 'Nome de usuário do Instagram, sem o @' },
             texto: { type: 'STRING', description: 'Texto completo da abordagem para ela enviar' } },
             required: ['usuario', 'texto'] } },
+        { name: 'criar_video', description: 'Cria um vídeo vertical de divulgação em segundo plano no servidor e mostra na tela quando ficar pronto. Use quando ela pedir para criar vídeo, reels ou divulgação em vídeo.',
+          parameters: { type: 'OBJECT', properties: {
+            descricao: { type: 'STRING', description: 'Descrição completa do vídeo: cena, quem aparece, fala exata e textos na tela' } },
+            required: ['descricao'] } },
       ] }],
       inputAudioTranscription: {},
       outputAudioTranscription: {},
@@ -115,11 +119,29 @@ function ligarTempoReal(servidorHttp, { autorizado, instrucoesExtras }) {
         }
         if (msg.toolCall) {
           const chamadas = msg.toolCall.functionCalls || [];
-          const doServidor = chamadas.filter((c) => ['buscar_empresas', 'criar_arte'].includes(c.name));
-          const doAparelho = chamadas.filter((c) => !['buscar_empresas', 'criar_arte'].includes(c.name));
+          const doServidor = chamadas.filter((c) => ['buscar_empresas', 'criar_arte', 'criar_video'].includes(c.name));
+          const doAparelho = chamadas.filter((c) => !['buscar_empresas', 'criar_arte', 'criar_video'].includes(c.name));
           if (doAparelho.length && cliente.readyState === WebSocket.OPEN)
             cliente.send(JSON.stringify({ tipo: 'gemini', dados: { toolCall: { functionCalls: doAparelho } } }));
           for (const chamada of doServidor) {
+            if (chamada.name === 'criar_video') {
+              if (cliente.readyState === WebSocket.OPEN)
+                cliente.send(JSON.stringify({ tipo: 'criando', mensagem: 'O Léo está criando o vídeo em segundo plano…' }));
+              ia.gerarVideo(chamada.args?.descricao || '')
+                .then((video) => {
+                  console.log('[leo-tempo-real] vídeo criado');
+                  if (cliente.readyState === WebSocket.OPEN)
+                    cliente.send(JSON.stringify({ tipo: 'video', mime: video.mime, base64: video.base64 }));
+                  if (gemini.readyState === WebSocket.OPEN)
+                    gemini.send(JSON.stringify({ toolResponse: { functionResponses: [{ id: chamada.id, name: chamada.name, response: { result: 'Vídeo criado e mostrado na tela dela, com botão para baixar. Pergunte se ela gostou.' } }] } }));
+                })
+                .catch((e) => {
+                  console.error('[leo-tempo-real] vídeo:', e.message);
+                  if (gemini.readyState === WebSocket.OPEN)
+                    gemini.send(JSON.stringify({ toolResponse: { functionResponses: [{ id: chamada.id, name: chamada.name, response: { result: 'Não consegui criar o vídeo agora: ' + e.message + '. Avise a Olivia com calma.' } }] } }));
+                });
+              continue;
+            }
             if (chamada.name === 'criar_arte') {
               ia.gerarArte(chamada.args?.descricao || '')
                 .then((arte) => {

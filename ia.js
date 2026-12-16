@@ -94,4 +94,59 @@ async function gerarArte(descricao) {
   throw ultimoErro || new Error('não consegui gerar a arte');
 }
 
-module.exports = { gerarResposta, transcreverAudio, gerarVoz, gerarArte, temIA: () => !!CHAVE, VOZ_PADRAO };
+// Vídeo criado pelo Léo (Veo via Gemini). Roda no servidor, em segundo plano:
+// começa a geração, espera terminar e devolve o arquivo em base64.
+async function gerarVideo(descricao) {
+  if (!CHAVE) return null;
+  const modelos = [process.env.GEMINI_VIDEO_MODEL, 'veo-3.0-generate-preview', 'veo-3.0-fast-generate-preview', 'veo-2.0-generate-001']
+    .filter((m, i, a) => m && a.indexOf(m) === i);
+  let ultimoErro = null;
+  for (const modelo of modelos) {
+    try {
+      const r = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:predictLongRunning`,
+        { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': CHAVE },
+          body: JSON.stringify({
+            instances: [{ prompt:
+              `Vídeo vertical 9:16 para Instagram/TikTok, realista, pronto para divulgar. ${descricao} ` +
+              'Se houver fala, em português brasileiro natural. Textos na tela grandes e legíveis, sem erros.' }],
+            parameters: { aspectRatio: '9:16', personGeneration: 'allow_adult' },
+          }) });
+      if (!r.ok) throw new Error(`Gemini HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
+      let operacao = await r.json();
+      const limite = Date.now() + 8 * 60 * 1000;
+      while (!operacao.done && Date.now() < limite) {
+        await new Promise(res => setTimeout(res, 10000));
+        const p = await fetch(`https://generativelanguage.googleapis.com/v1beta/${operacao.name}`,
+          { headers: { 'x-goog-api-key': CHAVE } });
+        if (!p.ok) throw new Error(`Gemini HTTP ${p.status}`);
+        operacao = await p.json();
+      }
+      if (!operacao.done) throw new Error('o vídeo demorou demais para ficar pronto');
+      if (operacao.error) throw new Error(operacao.error.message || 'erro ao gerar o vídeo');
+      const video = operacao.response?.generateVideoResponse?.generatedSamples?.[0]?.video
+        || operacao.response?.generatedVideos?.[0]?.video;
+      if (!video?.uri) throw new Error('o vídeo não voltou do Gemini');
+      const arquivo = await fetch(video.uri, { headers: { 'x-goog-api-key': CHAVE } });
+      if (!arquivo.ok) throw new Error(`download do vídeo HTTP ${arquivo.status}`);
+      const buffer = Buffer.from(await arquivo.arrayBuffer());
+      return { mime: 'video/mp4', base64: buffer.toString('base64') };
+    } catch (e) { ultimoErro = e; }
+  }
+  throw ultimoErro || new Error('não consegui gerar o vídeo');
+}
+
+// Legenda pronta para o post que o Léo criou.
+async function gerarLegenda(tema) {
+  if (!CHAVE) return null;
+  const dados = await chamarGemini(MODELO, {
+    contents: [{ role: 'user', parts: [{ text:
+      `Escreva uma legenda curta e chamativa de Instagram em português brasileiro para divulgar: ${tema}. ` +
+      'Ela se apresenta como Gelson Bruno, designer e desenvolvedor de Campo Maior - PI, quando for divulgação dos serviços dela. ' +
+      'Termine com chamada para chamar no direct ou WhatsApp e 5 hashtags. Só a legenda, sem explicações.' }] }],
+    generationConfig: { temperature: 0.8, maxOutputTokens: 300 },
+  });
+  return dados?.candidates?.[0]?.content?.parts?.map(p => p.text).join('').trim() || null;
+}
+
+module.exports = { gerarResposta, transcreverAudio, gerarVoz, gerarArte, gerarVideo, gerarLegenda, temIA: () => !!CHAVE, VOZ_PADRAO };

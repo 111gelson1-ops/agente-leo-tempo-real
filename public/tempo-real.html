@@ -143,6 +143,19 @@ function mostrarArte(msg){
  d.appendChild(b);caixa.appendChild(d);
  statusEl.textContent='Arte pronta! Gostou ou quer mudar algo?';
 }
+function mostrarVideo(msg){
+ const caixa=document.getElementById('legenda');caixa.innerHTML='';
+ const d=document.createElement('div');d.className='fala';
+ const v=document.createElement('video');
+ v.src='data:'+(msg.mime||'video/mp4')+';base64,'+msg.base64;
+ v.controls=true;v.playsInline=true;v.style.cssText='width:100%;border-radius:12px;display:block';
+ d.appendChild(v);
+ const b=document.createElement('button');b.textContent='⬇️ Baixar o vídeo';
+ b.style.cssText='margin-top:10px;padding:10px 18px;font-size:15px';
+ b.onclick=()=>{const a=document.createElement('a');a.href=v.src;a.download='video-do-leo.mp4';a.click();};
+ d.appendChild(b);caixa.appendChild(d);
+ statusEl.textContent='Vídeo pronto! Gostou ou quer mudar algo?';
+}
 async function alternar(){conversando?encerrar():comecar();}
 async function comecar(){
  try{
@@ -174,6 +187,8 @@ async function comecar(){
   if(msg.dados?.toolCall){executarAcao(msg.dados.toolCall);return;}
   if(msg.tipo==='empresas'){mostrarEmpresas(msg.empresas||[]);return;}
   if(msg.tipo==='arte'){mostrarArte(msg);return;}
+  if(msg.tipo==='video'){mostrarVideo(msg);return;}
+  if(msg.tipo==='criando'){statusEl.textContent=msg.mensagem;return;}
   const c=msg.dados?.serverContent;if(!c)return;
   if(c.interrupted)pararVoz();
   for(const parte of c.modelTurn?.parts||[])

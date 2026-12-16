@@ -56,6 +56,16 @@
  </div>
 
  <div class="cartao">
+  <h3>🎨 Estúdio do Léo — ele cria pra você</h3>
+  <p><small>Descreve o que quer e o Léo cria em segundo plano no servidor: pode fechar o painel e voltar depois que o resultado fica aqui.</small></p>
+  <textarea id="descricaoCriar" rows="3" placeholder="Ex.: arte da Barbearia Estylo Design, fundo escuro vintage, título CHEGOU, CORTOU!, endereço e WhatsApp"></textarea>
+  <button onclick="criar('arte')">🖼️ Criar imagem</button>
+  <button onclick="criar('video')">🎬 Criar vídeo</button>
+  <button class="sec" onclick="criar('legenda')">✍️ Só a legenda</button>
+  <div id="trabalhos"></div>
+ </div>
+
+ <div class="cartao">
   <h3>🔴 TikTok do Léo</h3>
   <p>Conta: <b>@gelson7182</b></p>
   <p><small>Live do avatar realista conversando com o público. Antes da primeira live:<br>
@@ -112,6 +122,7 @@ async function entrar(){
   setInterval(atualizar,4000);
  }catch(e){document.getElementById('erroLogin').textContent=e.message;}}
 async function atualizar(){
+ atualizarTrabalhos();
  try{const d=await api('/api/admin/status');config=d.config;
   const z=d.whatsapp;
   document.getElementById('statusZap').innerHTML=
@@ -136,6 +147,41 @@ async function atualizar(){
    ${c.pausado?`<button class="sec" onclick="despausar('${c.jid}')">Devolver pro Léo</button>`:''}
    </div>`).join(''):'Nenhuma ainda.';
  }catch(e){}}
+async function criar(tipo){
+ const descricao=document.getElementById('descricaoCriar').value.trim();
+ if(!descricao){alert('Descreve o que o Léo deve criar.');return;}
+ try{await api('/api/admin/criar',{tipo,descricao});
+  alert('O Léo começou a criar em segundo plano. Pode fechar o painel e voltar depois.');
+ }catch(e){alert(e.message);}
+ atualizarTrabalhos();
+}
+async function atualizarTrabalhos(){
+ try{const d=await api('/api/admin/trabalhos');
+  document.getElementById('trabalhos').innerHTML=d.trabalhos.map(t=>`
+   <div class="conversa"><b>${t.tipo==='video'?'🎬 Vídeo':t.tipo==='arte'?'🖼️ Arte':'✍️ Legenda'}</b>
+   <small>· ${t.estado==='criando'?'criando em segundo plano…':t.estado==='pronto'?'pronto ✓':'erro'}</small>
+   <div>${t.descricao.replace(/</g,'&lt;')}</div>
+   ${t.erro?`<div class="aviso">${t.erro.replace(/</g,'&lt;')}</div>`:''}
+   ${t.arte?`<img src="${t.arte}" style="width:100%;border-radius:12px;margin-top:8px">
+     <button class="sec" onclick="baixar('${t.id}','arte')">⬇️ Baixar imagem</button>`:''}
+   ${t.video?`<video src="${t.video}" controls playsinline style="width:100%;border-radius:12px;margin-top:8px"></video>
+     <button class="sec" onclick="baixar('${t.id}','video')">⬇️ Baixar vídeo</button>`:''}
+   ${t.legenda?`<div style="white-space:pre-wrap;margin-top:8px">${t.legenda.replace(/</g,'&lt;')}</div>
+     <button class="sec" onclick="copiarLegenda('${t.id}')">📋 Copiar legenda</button>`:''}
+   ${(t.arte||t.video)?`<button onclick="location.href='instagram://app'">📸 Abrir o Instagram pra postar</button>`:''}
+   </div>`).join('')||'<p><small>Nada criado ainda.</small></p>';
+  window._trabalhos=d.trabalhos;
+ }catch(e){}
+}
+function baixar(id,tipo){
+ const t=(window._trabalhos||[]).find(x=>x.id===id);if(!t)return;
+ const a=document.createElement('a');a.href=t[tipo];
+ a.download=tipo==='video'?'video-do-leo.mp4':'arte-do-leo.png';a.click();
+}
+async function copiarLegenda(id){
+ const t=(window._trabalhos||[]).find(x=>x.id===id);if(!t?.legenda)return;
+ try{await navigator.clipboard.writeText(t.legenda);alert('Legenda copiada!');}catch{alert(t.legenda);}
+}
 async function conectar(){await api('/api/admin/conectar',{});atualizar();}
 async function parear(){try{await api('/api/admin/parear',{telefone:document.getElementById('telefone').value});}catch(e){alert(e.message)}atualizar();}
 async function desconectar(){if(confirm('Desconectar o WhatsApp do Léo?')){await api('/api/admin/desconectar',{});atualizar();}}
