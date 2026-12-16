@@ -3,6 +3,7 @@
 const WebSocket = require('ws');
 const { promptDoLeo } = require('./leo');
 const { buscarEmpresas } = require('./prospeccao');
+const ia = require('./ia');
 
 const CHAVE = process.env.GEMINI_API_KEY || '';
 // Modelos Live aceitos no endpoint generativelanguage (AI Studio), em ordem.
@@ -27,7 +28,8 @@ function mensagemSetup(idiomaNome, instrucoesExtras, modelo) {
         promptDoLeo(idiomaNome || 'inglês', 'iniciante', instrucoesExtras) +
         '\nVocê está numa conversa de voz AO VIVO, em tempo real, como um assistente presente na sala. Fale curto, natural, reaja na hora, aceite ser interrompido sem se ofender e continue de onde parou. Nada de JSON nesta conversa: só fale.' +
         '\nVocê também ajuda no aparelho dela: se ela pedir para abrir um aplicativo (WhatsApp, Instagram, YouTube, TikTok, Spotify, Telegram, Facebook, mapas, e-mail), use a ferramenta abrir_app. Se pedir para mandar mensagem no WhatsApp, use preparar_mensagem_whatsapp com o texto exato que ela ditou e o telefone com DDD se ela disser; avise antes, rapidinho, que vai abrir o WhatsApp com a mensagem pronta e ela só toca em enviar. Nunca invente telefone nem destinatário.' +
-        '\nProspecção: se ela pedir para achar clientes/empresas, use buscar_empresas e apresente o resultado falando, destacando quem não tem site. A abordagem é uma a uma, só quando ela mandar, com a mensagem pronta na tela para ela tocar e enviar — nunca dispare em massa nem envie sozinho. Nas abordagens, ela se apresenta como Gelson Bruno, designer e desenvolvedor.' }] },
+        '\nProspecção: se ela pedir para achar clientes/empresas, use buscar_empresas e apresente o resultado falando, destacando quem não tem site. A abordagem é uma a uma, só quando ela mandar, com a mensagem pronta na tela para ela tocar e enviar — nunca dispare em massa nem envie sozinho. Nas abordagens, ela se apresenta como Gelson Bruno, designer e desenvolvedor.' +
+        '\nArtes: se ela pedir para criar arte/post/banner (inclusive "abre o Canva e cria"), use criar_arte você mesmo, sem precisar do Canva, e avise que está criando. Monte a descrição com os textos exatos e letras grandes. Dados que você conhece: Barbearia Estylo Design, slogan "Chegou, cortou!", Rua Vicente Bengala, 484 — Paulo VI, Campo Maior, WhatsApp (86) 99541-3222; Karamello Boutique, moda feminina e masculina em Campo Maior, WhatsApp (86) 98108-5750, Instagram @karamello_boutique.' }] },
       tools: [{ functionDeclarations: [
         { name: 'abrir_app', description: 'Abre um aplicativo no iPhone da Olivia.',
           parameters: { type: 'OBJECT', properties: {
@@ -43,6 +45,10 @@ function mensagemSetup(idiomaNome, instrucoesExtras, modelo) {
             nicho: { type: 'STRING', description: 'Nicho, ex.: barbearia, restaurante, loja de roupas, academia' },
             cidade: { type: 'STRING', description: 'Cidade; se ela não disser, Campo Maior' } },
             required: ['nicho'] } },
+        { name: 'criar_arte', description: 'Cria uma arte de post para Instagram na hora, mostrando a imagem na tela dela. Use quando ela pedir para criar arte, post, banner ou divulgação.',
+          parameters: { type: 'OBJECT', properties: {
+            descricao: { type: 'STRING', description: 'Descrição completa da arte: tema, estilo, cores e todos os textos exatos que devem aparecer escritos' } },
+            required: ['descricao'] } },
       ] }],
       inputAudioTranscription: {},
       outputAudioTranscription: {},
@@ -103,11 +109,27 @@ function ligarTempoReal(servidorHttp, { autorizado, instrucoesExtras }) {
         }
         if (msg.toolCall) {
           const chamadas = msg.toolCall.functionCalls || [];
-          const doServidor = chamadas.filter((c) => c.name === 'buscar_empresas');
-          const doAparelho = chamadas.filter((c) => c.name !== 'buscar_empresas');
+          const doServidor = chamadas.filter((c) => ['buscar_empresas', 'criar_arte'].includes(c.name));
+          const doAparelho = chamadas.filter((c) => !['buscar_empresas', 'criar_arte'].includes(c.name));
           if (doAparelho.length && cliente.readyState === WebSocket.OPEN)
             cliente.send(JSON.stringify({ tipo: 'gemini', dados: { toolCall: { functionCalls: doAparelho } } }));
           for (const chamada of doServidor) {
+            if (chamada.name === 'criar_arte') {
+              ia.gerarArte(chamada.args?.descricao || '')
+                .then((arte) => {
+                  console.log('[leo-tempo-real] arte criada');
+                  if (cliente.readyState === WebSocket.OPEN)
+                    cliente.send(JSON.stringify({ tipo: 'arte', mime: arte.mime, base64: arte.base64 }));
+                  if (gemini.readyState === WebSocket.OPEN)
+                    gemini.send(JSON.stringify({ toolResponse: { functionResponses: [{ id: chamada.id, name: chamada.name, response: { result: 'Arte criada e mostrada na tela dela, com botão para baixar. Pergunte se ela gostou ou quer mudar alguma coisa.' } }] } }));
+                })
+                .catch((e) => {
+                  console.error('[leo-tempo-real] arte:', e.message);
+                  if (gemini.readyState === WebSocket.OPEN)
+                    gemini.send(JSON.stringify({ toolResponse: { functionResponses: [{ id: chamada.id, name: chamada.name, response: { result: 'Não consegui criar a arte agora. Avise a Olivia e peça para tentar de novo.' } }] } }));
+                });
+              continue;
+            }
             buscarEmpresas(chamada.args?.nicho, chamada.args?.cidade)
               .then((empresas) => {
                 console.log(`[leo-tempo-real] prospecção ${chamada.args?.nicho}: ${empresas.length} empresas`);

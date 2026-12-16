@@ -125,6 +125,19 @@ function mostrarEmpresas(empresas){
  }
  statusEl.textContent='Achei '+empresas.length+' empresas — escolhe uma pra abordar';
 }
+function mostrarArte(msg){
+ const caixa=document.getElementById('legenda');caixa.innerHTML='';
+ const d=document.createElement('div');d.className='fala';
+ const img=document.createElement('img');
+ img.src='data:'+(msg.mime||'image/png')+';base64,'+msg.base64;
+ img.alt='Arte criada pelo Léo';img.style.cssText='width:100%;border-radius:12px;display:block';
+ d.appendChild(img);
+ const b=document.createElement('button');b.textContent='⬇️ Baixar a arte';
+ b.style.cssText='margin-top:10px;padding:10px 18px;font-size:15px';
+ b.onclick=()=>{const a=document.createElement('a');a.href=img.src;a.download='arte-do-leo.png';a.click();};
+ d.appendChild(b);caixa.appendChild(d);
+ statusEl.textContent='Arte pronta! Gostou ou quer mudar algo?';
+}
 async function alternar(){conversando?encerrar():comecar();}
 async function comecar(){
  try{
@@ -155,6 +168,7 @@ async function comecar(){
   if(msg.tipo==='pronto'){statusEl.textContent='Ouvindo você…';foto.classList.add('ouvindo');return;}
   if(msg.dados?.toolCall){executarAcao(msg.dados.toolCall);return;}
   if(msg.tipo==='empresas'){mostrarEmpresas(msg.empresas||[]);return;}
+  if(msg.tipo==='arte'){mostrarArte(msg);return;}
   const c=msg.dados?.serverContent;if(!c)return;
   if(c.interrupted)pararVoz();
   for(const parte of c.modelTurn?.parts||[])

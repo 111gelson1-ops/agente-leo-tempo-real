@@ -73,4 +73,25 @@ function pcmParaWav(pcm, taxa) {
   return Buffer.concat([cab, pcm]);
 }
 
-module.exports = { gerarResposta, transcreverAudio, gerarVoz, temIA: () => !!CHAVE, VOZ_PADRAO };
+// Arte de post criada pelo próprio Léo (imagem via Gemini), sem depender do Canva.
+async function gerarArte(descricao) {
+  if (!CHAVE) return null;
+  const modelos = [process.env.GEMINI_IMAGE_MODEL, 'gemini-2.5-flash-image', 'gemini-2.0-flash-preview-image-generation']
+    .filter((m, i, a) => m && a.indexOf(m) === i);
+  let ultimoErro = null;
+  for (const modelo of modelos) {
+    try {
+      const dados = await chamarGemini(modelo, {
+        contents: [{ role: 'user', parts: [{ text:
+          `Crie uma arte profissional de post para Instagram, quadrada 1080x1080, pronta para publicar. ${descricao} ` +
+          'Letras bem grandes e legíveis, texto em português brasileiro escrito exatamente como pedido, sem erros de ortografia, visual bonito e chamativo.' }] }],
+        generationConfig: { responseModalities: ['TEXT', 'IMAGE'] },
+      });
+      const parte = dados?.candidates?.[0]?.content?.parts?.find(p => p.inlineData?.data);
+      if (parte) return { mime: parte.inlineData.mimeType || 'image/png', base64: parte.inlineData.data };
+    } catch (e) { ultimoErro = e; }
+  }
+  throw ultimoErro || new Error('não consegui gerar a arte');
+}
+
+module.exports = { gerarResposta, transcreverAudio, gerarVoz, gerarArte, temIA: () => !!CHAVE, VOZ_PADRAO };
