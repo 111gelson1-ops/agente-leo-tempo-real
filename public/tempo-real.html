@@ -81,7 +81,7 @@ function base64DePCM(amostras){
  return btoa(bin);
 }
 const APPS={whatsapp:'whatsapp://',instagram:'instagram://app',youtube:'youtube://',tiktok:'snssdk1233://',
- spotify:'spotify://',telegram:'tg://',facebook:'fb://',mapas:'maps://',email:'mailto:'};
+ spotify:'spotify://',telegram:'tg://',facebook:'fb://',mapas:'maps://',email:'mailto:',canva:'canva://'};
 function executarAcao(toolCall){
  const respostas=[];
  for(const chamada of toolCall.functionCalls||[]){
@@ -102,6 +102,28 @@ function executarAcao(toolCall){
   respostas.push({id:chamada.id,name:chamada.name,response:{result:resultado}});
  }
  if(ws&&ws.readyState===1)ws.send(JSON.stringify({toolResponse:{functionResponses:respostas}}));
+}
+function mostrarEmpresas(empresas){
+ const caixa=document.getElementById('legenda');caixa.innerHTML='';
+ if(!empresas.length){legenda('leo','Não achei empresas desse nicho na busca gratuita.');return;}
+ for(const e of empresas){
+  const d=document.createElement('div');d.className='fala';
+  const titulo=document.createElement('strong');titulo.textContent=e.nome;d.appendChild(titulo);
+  const info=document.createElement('div');
+  info.textContent=(e.site?'Já tem site':'Sem site ⭐')+(e.endereco?' · '+e.endereco:'')+(e.telefone?' · '+e.telefone:' · sem telefone no mapa');
+  d.appendChild(info);
+  if(e.telefone){
+   const fone=e.telefone.replace(/\D/g,'');
+   const numero=fone.startsWith('55')?fone:'55'+fone;
+   const texto='Olá! Tudo bem? Sou Gelson Bruno, designer e desenvolvedor aqui de Campo Maior. Vi a '+e.nome+' e percebi que vocês ainda não têm uma página própria na internet. Eu crio páginas e sistemas de atendimento pelo WhatsApp para empresas daqui. Posso te mostrar uma demonstração rápida, sem compromisso?';
+   const b=document.createElement('button');b.textContent='💬 Abordar no WhatsApp';
+   b.style.cssText='margin-top:8px;padding:10px 18px;font-size:15px';
+   b.onclick=()=>{location.href='https://wa.me/'+numero+'?text='+encodeURIComponent(texto);};
+   d.appendChild(b);
+  }
+  caixa.appendChild(d);
+ }
+ statusEl.textContent='Achei '+empresas.length+' empresas — escolhe uma pra abordar';
 }
 async function alternar(){conversando?encerrar():comecar();}
 async function comecar(){
@@ -132,6 +154,7 @@ async function comecar(){
   if(msg.tipo==='erro'){statusEl.textContent=msg.mensagem;encerrar();return;}
   if(msg.tipo==='pronto'){statusEl.textContent='Ouvindo você…';foto.classList.add('ouvindo');return;}
   if(msg.dados?.toolCall){executarAcao(msg.dados.toolCall);return;}
+  if(msg.tipo==='empresas'){mostrarEmpresas(msg.empresas||[]);return;}
   const c=msg.dados?.serverContent;if(!c)return;
   if(c.interrupted)pararVoz();
   for(const parte of c.modelTurn?.parts||[])

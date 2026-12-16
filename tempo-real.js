@@ -2,6 +2,7 @@
 // Navegador <-> este servidor <-> Gemini Live API (a chave nunca vai pro navegador).
 const WebSocket = require('ws');
 const { promptDoLeo } = require('./leo');
+const { buscarEmpresas } = require('./prospeccao');
 
 const CHAVE = process.env.GEMINI_API_KEY || '';
 // Modelos Live aceitos no endpoint generativelanguage (AI Studio), em ordem.
@@ -25,7 +26,8 @@ function mensagemSetup(idiomaNome, instrucoesExtras, modelo) {
       systemInstruction: { parts: [{ text:
         promptDoLeo(idiomaNome || 'inglês', 'iniciante', instrucoesExtras) +
         '\nVocê está numa conversa de voz AO VIVO, em tempo real, como um assistente presente na sala. Fale curto, natural, reaja na hora, aceite ser interrompido sem se ofender e continue de onde parou. Nada de JSON nesta conversa: só fale.' +
-        '\nVocê também ajuda no aparelho dela: se ela pedir para abrir um aplicativo (WhatsApp, Instagram, YouTube, TikTok, Spotify, Telegram, Facebook, mapas, e-mail), use a ferramenta abrir_app. Se pedir para mandar mensagem no WhatsApp, use preparar_mensagem_whatsapp com o texto exato que ela ditou e o telefone com DDD se ela disser; avise antes, rapidinho, que vai abrir o WhatsApp com a mensagem pronta e ela só toca em enviar. Nunca invente telefone nem destinatário.' }] },
+        '\nVocê também ajuda no aparelho dela: se ela pedir para abrir um aplicativo (WhatsApp, Instagram, YouTube, TikTok, Spotify, Telegram, Facebook, mapas, e-mail), use a ferramenta abrir_app. Se pedir para mandar mensagem no WhatsApp, use preparar_mensagem_whatsapp com o texto exato que ela ditou e o telefone com DDD se ela disser; avise antes, rapidinho, que vai abrir o WhatsApp com a mensagem pronta e ela só toca em enviar. Nunca invente telefone nem destinatário.' +
+        '\nProspecção: se ela pedir para achar clientes/empresas, use buscar_empresas e apresente o resultado falando, destacando quem não tem site. A abordagem é uma a uma, só quando ela mandar, com a mensagem pronta na tela para ela tocar e enviar — nunca dispare em massa nem envie sozinho. Nas abordagens, ela se apresenta como Gelson Bruno, designer e desenvolvedor.' }] },
       tools: [{ functionDeclarations: [
         { name: 'abrir_app', description: 'Abre um aplicativo no iPhone da Olivia.',
           parameters: { type: 'OBJECT', properties: {
@@ -36,6 +38,11 @@ function mensagemSetup(idiomaNome, instrucoesExtras, modelo) {
             texto: { type: 'STRING', description: 'Texto exato da mensagem ditada por ela' },
             telefone: { type: 'STRING', description: 'Telefone com DDD, só se ela disser o número' } },
             required: ['texto'] } },
+        { name: 'buscar_empresas', description: 'Prospecção: busca empresas de um nicho numa cidade (padrão Campo Maior), mostrando quem não tem site. Use quando ela pedir para prospectar, achar clientes ou empresas.',
+          parameters: { type: 'OBJECT', properties: {
+            nicho: { type: 'STRING', description: 'Nicho, ex.: barbearia, restaurante, loja de roupas, academia' },
+            cidade: { type: 'STRING', description: 'Cidade; se ela não disser, Campo Maior' } },
+            required: ['nicho'] } },
       ] }],
       inputAudioTranscription: {},
       outputAudioTranscription: {},
@@ -92,6 +99,29 @@ function ligarTempoReal(servidorHttp, { autorizado, instrucoesExtras }) {
           gemini.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: '(A Olivia acabou de abrir a conversa. Cumprimente ela pelo nome, rapidinho, e pergunte como foi o dia dela.)' }] }], turnComplete: true } }));
           for (const item of fila) gemini.send(item);
           fila.length = 0;
+          return;
+        }
+        if (msg.toolCall) {
+          const chamadas = msg.toolCall.functionCalls || [];
+          const doServidor = chamadas.filter((c) => c.name === 'buscar_empresas');
+          const doAparelho = chamadas.filter((c) => c.name !== 'buscar_empresas');
+          if (doAparelho.length && cliente.readyState === WebSocket.OPEN)
+            cliente.send(JSON.stringify({ tipo: 'gemini', dados: { toolCall: { functionCalls: doAparelho } } }));
+          for (const chamada of doServidor) {
+            buscarEmpresas(chamada.args?.nicho, chamada.args?.cidade)
+              .then((empresas) => {
+                console.log(`[leo-tempo-real] prospecção ${chamada.args?.nicho}: ${empresas.length} empresas`);
+                if (cliente.readyState === WebSocket.OPEN)
+                  cliente.send(JSON.stringify({ tipo: 'empresas', nicho: chamada.args?.nicho, empresas }));
+                if (gemini.readyState === WebSocket.OPEN)
+                  gemini.send(JSON.stringify({ toolResponse: { functionResponses: [{ id: chamada.id, name: chamada.name, response: { result: { empresas } } }] } }));
+              })
+              .catch((e) => {
+                console.error('[leo-tempo-real] prospecção:', e.message);
+                if (gemini.readyState === WebSocket.OPEN)
+                  gemini.send(JSON.stringify({ toolResponse: { functionResponses: [{ id: chamada.id, name: chamada.name, response: { result: 'A busca gratuita falhou agora. Avise a Olivia e peça para tentar de novo.' } }] } }));
+              });
+          }
           return;
         }
         if (cliente.readyState === WebSocket.OPEN) cliente.send(JSON.stringify({ tipo: 'gemini', dados: msg }));
