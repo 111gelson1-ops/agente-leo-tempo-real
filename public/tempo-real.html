@@ -91,6 +91,8 @@ function executarAcao(toolCall){
     const url=APPS[String(args.app||'').toLowerCase()];
     if(url){statusEl.textContent='Abrindo '+args.app+'…';setTimeout(()=>{location.href=url;},600);}
     else resultado='app nao reconhecido';
+   }else if(chamada.name==='preparar_ligacao'){
+    mostrarLigacao(args);
    }else if(chamada.name==='preparar_direct_instagram'){
     const usuario=String(args.usuario||'').replace(/^@/,'').trim();
     legenda('leo','Abordagem pronta pra @'+usuario+':\n'+(args.texto||''));
@@ -125,6 +127,10 @@ function mostrarEmpresas(empresas){
    b.style.cssText='margin-top:8px;padding:10px 18px;font-size:15px';
    b.onclick=()=>{location.href='https://wa.me/'+numero+'?text='+encodeURIComponent(texto);};
    d.appendChild(b);
+   const bLigar=document.createElement('button');bLigar.textContent='📞 Ligar';
+   bLigar.style.cssText='margin-top:8px;padding:10px 18px;font-size:15px';
+   bLigar.onclick=()=>{location.href='tel:+'+numero;};
+   d.appendChild(bLigar);
   }
   caixa.appendChild(d);
  }
@@ -155,6 +161,23 @@ function mostrarVideo(msg){
  b.onclick=()=>{const a=document.createElement('a');a.href=v.src;a.download='video-do-leo.mp4';a.click();};
  d.appendChild(b);caixa.appendChild(d);
  statusEl.textContent='Vídeo pronto! Gostou ou quer mudar algo?';
+}
+function mostrarLigacao(args){
+ const caixa=document.getElementById('legenda');caixa.innerHTML='';
+ const fone=String(args.telefone||'').replace(/\D/g,'');
+ const numero=fone.startsWith('55')?fone:'55'+fone;
+ const d=document.createElement('div');d.className='fala';
+ const titulo=document.createElement('strong');titulo.textContent='📞 Ligar para '+(args.nome||'cliente');d.appendChild(titulo);
+ const roteiro=document.createElement('div');roteiro.style.cssText='white-space:pre-wrap;margin-top:8px';
+ roteiro.textContent=args.roteiro||'';d.appendChild(roteiro);
+ const bLigar=document.createElement('button');bLigar.textContent='📞 Ligar agora';
+ bLigar.style.cssText='margin-top:10px;padding:10px 18px;font-size:15px';
+ bLigar.onclick=()=>{location.href='tel:+'+numero;};d.appendChild(bLigar);
+ const bZap=document.createElement('button');bZap.textContent='💬 Chamar no WhatsApp';
+ bZap.style.cssText='margin-top:10px;padding:10px 18px;font-size:15px';
+ bZap.onclick=()=>{location.href='https://wa.me/'+numero;};d.appendChild(bZap);
+ caixa.appendChild(d);
+ statusEl.textContent='Roteiro pronto — quando quiser, toca em Ligar agora';
 }
 async function alternar(){conversando?encerrar():comecar();}
 async function comecar(){
