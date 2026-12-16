@@ -91,6 +91,11 @@ function executarAcao(toolCall){
     const url=APPS[String(args.app||'').toLowerCase()];
     if(url){statusEl.textContent='Abrindo '+args.app+'…';setTimeout(()=>{location.href=url;},600);}
     else resultado='app nao reconhecido';
+   }else if(chamada.name==='preparar_direct_instagram'){
+    const usuario=String(args.usuario||'').replace(/^@/,'').trim();
+    legenda('leo','Abordagem pronta pra @'+usuario+':\n'+(args.texto||''));
+    statusEl.textContent='Abrindo o perfil @'+usuario+' no Instagram…';
+    setTimeout(()=>{location.href='https://www.instagram.com/'+encodeURIComponent(usuario)+'/';},800);
    }else if(chamada.name==='preparar_mensagem_whatsapp'){
     const fone=String(args.telefone||'').replace(/\D/g,'');
     const numero=fone?(fone.startsWith('55')?fone:'55'+fone):'';

@@ -17,7 +17,13 @@ const NICHOS = [
   [/loja|roupa|boutique|moda/, '["shop"~"clothes|boutique|fashion"]'],
   [/mercado|supermercado|mercearia/, '["shop"~"supermarket|convenience"]'],
   [/oficina|mec[aâ]nica|auto/, '["shop"="car_repair"]'],
-  [/cl[ií]nica|dentista|odonto/, '["amenity"~"clinic|dentist"]'],
+  [/odonto|dentista/, '["amenity"="dentist"]'],
+  [/nutri/, '["healthcare"~"nutrition|dietitian"]'],
+  [/cl[ií]nica|m[eé]dic|sa[uú]de|hospital|consult[oó]rio/, '["amenity"~"clinic|doctors|hospital"]'],
+  [/imobili|im[oó]vel|corretor/, '["office"="estate_agent"]'],
+  [/advogad|advocacia|jur[ií]dico/, '["office"="lawyer"]'],
+  [/contabil|contador/, '["office"="accountant"]'],
+  [/escola|curso|idioma/, '["amenity"~"school|language_school"]'],
   [/pet|veterin/, '["shop"="pet"]'],
   [/hotel|pousada/, '["tourism"~"hotel|guest_house"]'],
 ];
@@ -33,19 +39,21 @@ async function buscarEmpresas(nicho, cidade) {
     'https://overpass.kumi.systems/api/interpreter',
     'https://overpass.nchc.org.tw/api/interpreter',
   ];
-  let resp = null;
+  let dados = null;
   for (const url of servidores) {
     try {
-      resp = await fetch(url, {
+      const resp = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'agente-leo/1.0' },
         body: 'data=' + encodeURIComponent(consulta),
       });
-      if (resp.ok) break;
-    } catch { resp = null; }
+      if (!resp.ok) continue;
+      const texto = await resp.text();
+      dados = JSON.parse(texto);
+      break;
+    } catch { dados = null; }
   }
-  if (!resp || !resp.ok) throw new Error('busca gratuita indisponível agora');
-  const dados = await resp.json();
+  if (!dados) throw new Error('busca gratuita indisponível agora');
   const vistas = new Set();
   const empresas = [];
   for (const el of dados.elements || []) {
