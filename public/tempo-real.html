@@ -180,7 +180,21 @@ function mostrarLigacao(args){
  statusEl.textContent='Roteiro pronto — quando quiser, toca em Ligar agora';
 }
 async function alternar(){conversando?encerrar():comecar();}
+let travaTela=null;
+async function manterTelaLigada(){
+ try{travaTela=await navigator.wakeLock?.request('screen');}catch{}
+}
+document.addEventListener('visibilitychange',()=>{
+ if(document.visibilityState==='visible'&&conversando){
+  manterTelaLigada();
+  if(!ws||ws.readyState>1){
+   statusEl.textContent='Voltei! A conversa pausou em segundo plano — toca em Conversar pra continuar.';
+   encerrar();
+  }
+ }
+});
 async function comecar(){
+ manterTelaLigada();
  try{
   stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
  }catch{statusEl.textContent='Preciso do microfone pra conversar. Libera aí e toca de novo.';return;}
