@@ -80,6 +80,29 @@ function base64DePCM(amostras){
  for(let i=0;i<bytes.length;i+=8192)bin+=String.fromCharCode(...bytes.subarray(i,i+8192));
  return btoa(bin);
 }
+const APPS={whatsapp:'whatsapp://',instagram:'instagram://app',youtube:'youtube://',tiktok:'snssdk1233://',
+ spotify:'spotify://',telegram:'tg://',facebook:'fb://',mapas:'maps://',email:'mailto:'};
+function executarAcao(toolCall){
+ const respostas=[];
+ for(const chamada of toolCall.functionCalls||[]){
+  const args=chamada.args||{};let resultado='feito';
+  try{
+   if(chamada.name==='abrir_app'){
+    const url=APPS[String(args.app||'').toLowerCase()];
+    if(url){statusEl.textContent='Abrindo '+args.app+'…';setTimeout(()=>{location.href=url;},600);}
+    else resultado='app nao reconhecido';
+   }else if(chamada.name==='preparar_mensagem_whatsapp'){
+    const fone=String(args.telefone||'').replace(/\D/g,'');
+    const numero=fone?(fone.startsWith('55')?fone:'55'+fone):'';
+    const url='https://wa.me/'+numero+'?text='+encodeURIComponent(args.texto||'');
+    statusEl.textContent='Abrindo o WhatsApp com a mensagem pronta…';
+    setTimeout(()=>{location.href=url;},600);
+   }
+  }catch{resultado='erro ao abrir';}
+  respostas.push({id:chamada.id,name:chamada.name,response:{result:resultado}});
+ }
+ if(ws&&ws.readyState===1)ws.send(JSON.stringify({toolResponse:{functionResponses:respostas}}));
+}
 async function alternar(){conversando?encerrar():comecar();}
 async function comecar(){
  try{
@@ -108,6 +131,7 @@ async function comecar(){
   const msg=JSON.parse(ev.data);
   if(msg.tipo==='erro'){statusEl.textContent=msg.mensagem;encerrar();return;}
   if(msg.tipo==='pronto'){statusEl.textContent='Ouvindo você…';foto.classList.add('ouvindo');return;}
+  if(msg.dados?.toolCall){executarAcao(msg.dados.toolCall);return;}
   const c=msg.dados?.serverContent;if(!c)return;
   if(c.interrupted)pararVoz();
   for(const parte of c.modelTurn?.parts||[])

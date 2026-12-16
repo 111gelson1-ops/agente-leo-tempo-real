@@ -24,7 +24,19 @@ function mensagemSetup(idiomaNome, instrucoesExtras, modelo) {
       },
       systemInstruction: { parts: [{ text:
         promptDoLeo(idiomaNome || 'inglês', 'iniciante', instrucoesExtras) +
-        '\nVocê está numa conversa de voz AO VIVO, em tempo real, como um assistente presente na sala. Fale curto, natural, reaja na hora, aceite ser interrompido sem se ofender e continue de onde parou. Nada de JSON nesta conversa: só fale.' }] },
+        '\nVocê está numa conversa de voz AO VIVO, em tempo real, como um assistente presente na sala. Fale curto, natural, reaja na hora, aceite ser interrompido sem se ofender e continue de onde parou. Nada de JSON nesta conversa: só fale.' +
+        '\nVocê também ajuda no aparelho dela: se ela pedir para abrir um aplicativo (WhatsApp, Instagram, YouTube, TikTok, Spotify, Telegram, Facebook, mapas, e-mail), use a ferramenta abrir_app. Se pedir para mandar mensagem no WhatsApp, use preparar_mensagem_whatsapp com o texto exato que ela ditou e o telefone com DDD se ela disser; avise antes, rapidinho, que vai abrir o WhatsApp com a mensagem pronta e ela só toca em enviar. Nunca invente telefone nem destinatário.' }] },
+      tools: [{ functionDeclarations: [
+        { name: 'abrir_app', description: 'Abre um aplicativo no iPhone da Olivia.',
+          parameters: { type: 'OBJECT', properties: {
+            app: { type: 'STRING', description: 'Nome do aplicativo: whatsapp, instagram, youtube, tiktok, spotify, telegram, facebook, mapas ou email' } },
+            required: ['app'] } },
+        { name: 'preparar_mensagem_whatsapp', description: 'Abre o WhatsApp com uma mensagem já escrita, para a Olivia tocar em enviar.',
+          parameters: { type: 'OBJECT', properties: {
+            texto: { type: 'STRING', description: 'Texto exato da mensagem ditada por ela' },
+            telefone: { type: 'STRING', description: 'Telefone com DDD, só se ela disser o número' } },
+            required: ['texto'] } },
+      ] }],
       inputAudioTranscription: {},
       outputAudioTranscription: {},
     },
@@ -113,7 +125,7 @@ function ligarTempoReal(servidorHttp, { autorizado, instrucoesExtras }) {
       // Só repassa áudio/texto da conversa; nada de setup vindo do navegador.
       let msg;
       try { msg = JSON.parse(dados.toString()); } catch { return; }
-      if (!msg.realtimeInput && !msg.clientContent) return;
+      if (!msg.realtimeInput && !msg.clientContent && !msg.toolResponse) return;
       const texto = JSON.stringify(msg);
       if (pronto && gemini && gemini.readyState === WebSocket.OPEN) gemini.send(texto);
       else fila.push(texto);
