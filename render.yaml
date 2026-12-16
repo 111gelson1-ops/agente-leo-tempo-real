@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: agente-leo-tempo-real
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: ADMIN_SENHA
+        sync: false
