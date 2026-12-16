@@ -38,6 +38,15 @@
 <div id="palco" style="display:none">
  <div id="status">Toca no botão e fala com ele</div>
  <button id="botao" onclick="alternar()">🎙️ Conversar com o Léo</button>
+ <div id="acoes" style="margin-top:18px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center">
+  <button class="acao" onclick="pedir('Prospecta clínicas de odontologia em Campo Maior pra mim')">🎯 Prospectar clientes</button>
+  <button class="acao" onclick="pedir('Cria uma arte divulgando meus agentes de atendimento')">🎨 Criar arte</button>
+  <button class="acao" onclick="pedir('Cria um vídeo divulgando meus agentes de atendimento')">🎬 Criar vídeo</button>
+  <button class="acao" onclick="pedir('Quero ligar para um cliente, prepara a ligação pra mim')">📞 Preparar ligação</button>
+  <button class="acao" onclick="pedir('Abre o Instagram pra mim')">📸 Abrir Instagram</button>
+  <button class="acao" onclick="location.href='/admin'">🛠️ Painel do Léo</button>
+ </div>
+ <style>.acao{background:#174a45;color:#f4fbf9;border:1px solid #2dd4bf;padding:11px 16px;font-size:15px}</style>
  <div id="legenda"></div>
 </div>
 
@@ -173,11 +182,22 @@ function mostrarLigacao(args){
  const bLigar=document.createElement('button');bLigar.textContent='📞 Ligar agora';
  bLigar.style.cssText='margin-top:10px;padding:10px 18px;font-size:15px';
  bLigar.onclick=()=>{location.href='tel:+'+numero;};d.appendChild(bLigar);
- const bZap=document.createElement('button');bZap.textContent='💬 Chamar no WhatsApp';
+ const bZap=document.createElement('button');bZap.textContent='💬 Abrir no WhatsApp pra ligar';
  bZap.style.cssText='margin-top:10px;padding:10px 18px;font-size:15px';
  bZap.onclick=()=>{location.href='https://wa.me/'+numero;};d.appendChild(bZap);
  caixa.appendChild(d);
  statusEl.textContent='Roteiro pronto — quando quiser, toca em Ligar agora';
+}
+async function pedir(texto){
+ if(!conversando){await comecar();}
+ const esperar=setInterval(()=>{
+  if(ws&&ws.readyState===1&&statusEl.textContent.includes('Ouvindo')){
+   clearInterval(esperar);
+   ws.send(JSON.stringify({clientContent:{turns:[{role:'user',parts:[{text:texto}]}],turnComplete:true}}));
+   legenda('eu',texto);
+  }
+ },400);
+ setTimeout(()=>clearInterval(esperar),20000);
 }
 async function alternar(){conversando?encerrar():comecar();}
 let travaTela=null;
